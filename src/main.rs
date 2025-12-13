@@ -1,6 +1,7 @@
 use clap::Parser;
 use serde::{Deserialize, Serialize};
 use std::error::Error;
+use std::fmt;
 use std::fs::File;
 use std::io::BufReader;
 use std::path::PathBuf;
@@ -13,7 +14,7 @@ struct Args {
     #[arg(short, long)]
     file: PathBuf,
     #[arg(short, long)]
-    tag: Option<String>,
+    tags: Option<String>,
     #[arg(short, long)]
     name: Option<String>,
 }
@@ -25,8 +26,23 @@ struct Secret {
     tags: Vec<String>,
 }
 
+impl fmt::Display for Secret {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.name)
+    }
+}
+
 #[derive(Debug, Serialize, Deserialize, Clone)]
 struct Secrets(Vec<Secret>);
+
+impl fmt::Display for Secrets {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for secret in self.iter() {
+            writeln!(f, "{}", secret)?;
+        }
+        Ok(())
+    }
+}
 
 impl Secrets {
     fn iter(&self) -> impl Iterator<Item = &Secret> {
@@ -45,7 +61,7 @@ impl Secrets {
     }
     fn list(&self) {
         for s in self.iter() {
-            println!("{}", s.name)
+            println!("{}", s)
         }
     }
 }
@@ -59,6 +75,22 @@ fn parse_env(filename: PathBuf) -> Result<Secrets, Box<dyn Error>> {
 
 fn main() {
     let args = Args::parse();
-    let envs = parse_env(args.file);
-    println!("{:#?}", envs);
+    let envs = match parse_env(args.file) {
+        Ok(envs) => envs,
+        Err(e) => {
+            eprintln!("Error loading secrets file: {}", e);
+            std::process::exit(1);
+        }
+    };
+    if let Some(name) = args.name {
+        match envs.get_by_name(&name) {
+            Some(secret) => println!("{}", secret.value),
+            None => eprintln!("Secret {} not found", name),
+        }
+    } else if let Some(tags) = args.tags {
+        let filtered = envs.filter_by_tag(&tags);
+        println!("{}", filtered);
+    } else {
+        envs.list();
+    }
 }
