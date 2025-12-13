@@ -17,9 +17,11 @@ struct Args {
     tags: Option<String>,
     #[arg(short, long)]
     name: Option<String>,
+    #[arg(short, long)]
+    export: bool,
 }
 
-#[derive(Debug, Deserialize, Serialize, Clone)]
+#[derive(Deserialize, Serialize, Clone)]
 struct Secret {
     name: String,
     value: String,
@@ -28,11 +30,18 @@ struct Secret {
 
 impl fmt::Display for Secret {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.name)
+        write!(f, "{}. Tags: {}", self.name, self.tags.join(", "))
     }
 }
 
-#[derive(Debug, Serialize, Deserialize, Clone)]
+impl Secret {
+    fn to_shell_export(&self) -> String {
+        let escaped_value = self.value.replace("'", "'\\''");
+        format!("export {}='{}'", self.name, escaped_value)
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone)]
 struct Secrets(Vec<Secret>);
 
 impl fmt::Display for Secrets {
@@ -75,7 +84,7 @@ fn parse_env(filename: PathBuf) -> Result<Secrets, Box<dyn Error>> {
 
 fn main() {
     let args = Args::parse();
-    let envs = match parse_env(args.file) {
+    let all_secrets = match parse_env(args.file) {
         Ok(envs) => envs,
         Err(e) => {
             eprintln!("Error loading secrets file: {}", e);
@@ -83,14 +92,26 @@ fn main() {
         }
     };
     if let Some(name) = args.name {
-        match envs.get_by_name(&name) {
-            Some(secret) => println!("{}", secret.value),
+        match all_secrets.get_by_name(&name) {
+            Some(secret) => {
+                if args.export {
+                    println!("{}", secret.to_shell_export())
+                } else {
+                    println!("{}", secret)
+                }
+            }
             None => eprintln!("Secret {} not found", name),
         }
     } else if let Some(tags) = args.tags {
-        let filtered = envs.filter_by_tag(&tags);
-        println!("{}", filtered);
+        let filtered = all_secrets.filter_by_tag(&tags);
+        if args.export {
+            for s in filtered.iter() {
+                println!("{}", s.to_shell_export())
+            }
+        } else {
+            println!("{}", filtered);
+        }
     } else {
-        envs.list();
+        all_secrets.list();
     }
 }
